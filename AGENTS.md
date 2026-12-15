@@ -9,6 +9,12 @@ Python and C++ codebase with a PyTorch execution path.
 
 **CRITICAL (YOU MUST):**
 - Read and follow `CODING_GUIDELINES.md` for ALL code changes (C++ and Python)
+- Run Pyrefly before completing Python changes under `tensorrt_llm/` or `tests/`.
+  From the repository root, run `bash scripts/run_pyrefly.sh --strict` with all new and modified `.py` and `.pyi` paths.
+  Include untracked files. Without paths, the script skips the check.
+  Fix every error your changes introduce. Rerun the check until those errors are gone.
+  Report any remaining errors or incomplete checks.
+  See [Writing Python for Pyrefly](CODING_GUIDELINES.md#writing-python-for-pyrefly).
 - NVIDIA copyright header on ALL new files (update year on modified files)
 - `git commit -s` (DCO sign-off required). Never attribute AI tools in sign-off line. Always rely on `git` to do the sign off instead of directly adding sign off in commit message.
 - Do not add co-authors to the git commit message unless explicitly instructed to do so by the user.

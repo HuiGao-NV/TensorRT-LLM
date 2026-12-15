@@ -774,6 +774,44 @@ Do not use Protocol when a shared base class or ABC already exists and implement
 
 Note that TypeVars can also be bound to `Protocol`s. Use this feature to specify the expected interface for an argument to a generic function if duck typing is desired.
 
+#### Writing Python for Pyrefly
+
+Use these rules for product code and tests. The `[tool.pyrefly.errors]` section in
+[pyproject.toml](pyproject.toml) lists the enabled diagnostics.
+
+| Diagnostic | How to write the code |
+| --- | --- |
+| `parse-error` | Use syntax that the configured Python version for the target directory supports. |
+| `missing-import` | Import modules by their package paths. For test helpers, declare extra search directories in a module-level literal `__extra_import_path__` list. |
+| `missing-module-attribute` | Import a symbol from the module that defines or exports it. For lazy exports, mirror the public names under `if TYPE_CHECKING:`. |
+| `unknown-name` | Define or import each name, including names in quoted annotations. Use `TYPE_CHECKING` only for imports that runtime code does not need. |
+| `unbound-name` | Assign a value on every path that reaches its use. If only one branch produces the value, use it inside that branch. |
+| `missing-attribute` | Initialize instance fields in the constructor. Annotate factories with their actual return types. Narrow optional or union types before accessing a member that only some alternatives provide. |
+| `missing-argument` | Supply every required argument, including keyword-only arguments. A parameter of type `T \| None` still requires an argument unless it has a default. |
+| `unexpected-keyword` | Use the parameter names in the target signature. Pass parameters before `/` by position. Update callers and test doubles together when a parameter name changes. |
+| `bad-argument-count` | Match the number of positional arguments to the signature. Omit `self` when calling a bound method. Use a fixed-length tuple type when unpacking a known number of arguments. |
+| `unexpected-positional-argument` | Pass parameters after `*` or `*args` by name. For example, call `resize(data, width=128)` for a function with the signature `resize(data, *, width)`. |
+
+`LLM.generate()` can return a single `RequestOutput` or a list. Each `RequestOutput` has an `outputs` attribute.
+Handle both return types before reading that attribute.
+
+```python
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tensorrt_llm.llmapi import RequestOutput
+
+
+def count_completions(result: "RequestOutput | list[RequestOutput]") -> int:
+    if isinstance(result, list):
+        return sum(len(item.outputs) for item in result)
+    return len(result.outputs)
+```
+
+Preserve runtime behavior and test assertions when fixing a diagnostic. Prefer accurate annotations and type narrowing over `Any` or `cast()`.
+Do not add dummy arguments or broaden exclusions to silence errors.
+For intentional invalid calls in negative tests, see [Choose a fix](docs/source/developer-guide/static-type-checking.md#choose-a-fix).
+
 ## Pre-commit Linting (Supplemental Rules)
 
 Python files are split into two groups with separate lint toolchains:
