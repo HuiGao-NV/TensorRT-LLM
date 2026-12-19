@@ -819,6 +819,60 @@ def count_completions(result: "RequestOutput | list[RequestOutput]") -> int:
     return len(result.outputs)
 ```
 
+#### Static compatibility checks for test doubles
+
+1. Prefer a production instance. Patch only the dependency that the test must control.
+2. If construction is impractical, subclass the production class when possible. Mark overridden methods with `@override` from `typing_extensions`.
+   Raise `NotImplementedError` in unsupported methods. Initialize each field the test uses if you bypass the base initializer.
+3. For an independent fake, annotate its fields, parameters, and return types. Preserve the binding of instance, class, and static methods.
+   Match positional parameters, keyword names, and defaults. Avoid catch-all `*args, **kwargs` unless the production callable accepts them.
+4. Use dynamic mocks or `object.__new__` only when necessary. Avoid `Any` and casts that hide the fake's actual interface.
+
+Keep static examples next to the fake under `if TYPE_CHECKING:`. Pyrefly checks them without mock registration or additional calls during pytest.
+Use the same field accesses and call forms as the production caller.
+
+**Classes.** For unrelated classes, use a union so Pyrefly checks each access against both definitions.
+
+```python
+from typing import TYPE_CHECKING
+
+
+class _FakeMapping:
+    def __init__(self) -> None:
+        self.pp_size: int = 1
+
+    def pp_rank_of_layer(self, layer_idx: int, num_layers: int) -> int:
+        return 0
+
+
+if TYPE_CHECKING:
+    from tensorrt_llm.mapping import Mapping
+
+    def _check_mapping(mapping: Mapping | _FakeMapping) -> tuple[int, int]:
+        return mapping.pp_size, mapping.pp_rank_of_layer(0, num_layers=1)
+```
+
+**Patched functions.** Call the production function and its replacement with the same arguments in the type-only block.
+The patch itself does not compare their signatures.
+
+```python
+from typing import TYPE_CHECKING
+
+
+def _fake_env_switch(name: str) -> bool | None:
+    return False
+
+
+if TYPE_CHECKING:
+    from tensorrt_llm._utils import env_switch
+
+    for _switch in (env_switch, _fake_env_switch):
+        _switch(name="TEST_FLAG")
+```
+
+These checks cover the members and calls shown. For example, renaming `num_layers` on either class breaks the keyword call.
+They cannot prove complete signature equality or confirm that a constructor ran.
+
 ## Pre-commit Linting (Supplemental Rules)
 
 Python files are split into two groups with separate lint toolchains:

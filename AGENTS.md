@@ -214,6 +214,10 @@ The `gh` CLI uses `~/.config/gh` by default for authentication. Different GitHub
 Before adding or changing tests, CI registrations or waivers, read the shared
 [test guidance](tests/AGENTS.md) and the applicable scoped guides it links to.
 
+Prefer production instances with narrow patches. For test doubles, follow
+[Static compatibility checks for test doubles](CODING_GUIDELINES.md#static-compatibility-checks-for-test-doubles).
+Use `TYPE_CHECKING` to check the same member accesses and calls against both definitions without adding runtime checks.
+
 See [CI overview](docs/source/developer-guide/ci-overview.md) for full details.
 
 | Layer | Location | Notes |
