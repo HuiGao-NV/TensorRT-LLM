@@ -658,17 +658,17 @@ Except in exceptional circumstances, use the built-in exception types.  For whic
 
 #### Static Typing
 
-1. Pre-commit and presubmit run advisory Pyrefly and mock-interface checks. Pre-commit runs Pyrefly on supplied files and filters diagnostics to added and modified lines when available. Jenkins runs Pyrefly on all configured sources. Both scan all registered mock interfaces. Product checks use the Pyrefly configuration in `pyproject.toml`. The wrapper generates a separate test configuration from `[tool.pyrefly-tests]` with its own import paths. Tests use the same diagnostics as product code, including `missing-argument`, `unexpected-keyword`, and `bad-argument-count`. The wrapper reads literal `__extra_import_path__` lists or tuples under `tests/` and adds existing directories to the shared search path for all test files without running test code. Ancestors of the declaring file use per-file fallback instead. See `AGENTS.md` for report behavior and exclusions. Static type checking helps detect bugs and makes code more readable and maintainable.
+1. Use explicit type annotations wherever possible in product code and tests. See [Writing Python for Static Check](#writing-python-for-static-check).
 2. Many developers use pyright variants in their editors, so the code also has some `#pyright:` annotations. As we don’t currently enforce pyright, maintaining these is best effort. But if you notice they are broken, please fix them.
 3. Do not use `typing.Any` if you can avoid it. Similarly, avoid bypassing the type checker with `# type: ignore` annotations.
-4. Always annotate functions. Make the return type `None` if the function does not return anything (if you leave it empty, the type checker will infer the return type as `Any`).
-5. Annotate class members and other variables when necessary. Always annotate `dataclass` and `NamedTuple` members.
+4. Annotate function and method parameters and return types, including those of test helpers and fixtures. Use `-> None` for functions that return no value.
+5. Annotate class and instance attributes, including fields in `dataclass` and `NamedTuple` definitions.
 
 ```py
 class Foo:
     def __init__(self, x: int) -> None:
-        self.x = x  # inferred as int, no extra annotation required
-        self.y: Optional[int] = None  # annotation required to prevent NoneType from being inferred
+        self.x: int = x
+        self.y: int | None = None
 ```
 
 6.  Prefer using the built-in types `list`, `dict`, and `tuple` to the legacy `typing.List`, `typing.Dict`, and `typing.Tuple`. Similarly, use the `|` syntax instead of `typing.Union`.
@@ -695,10 +695,11 @@ def foo(c: Callable[[int], int]) -> None:
     c(42)
 ```
 
-8. Don't annotate variables where it is obvious/not necessary.
+8. Annotate local and module-level variables even when the initial value makes the type obvious.
 
 ```py
-x: int = 42 # Not required
+count: int = 42
+results: list[str] = []
 ```
 
 9. Prefer `Literal` to `str` when a fixed set of values is expected.
@@ -763,7 +764,7 @@ def func(x: Foo) -> None:
 T = TypeVar("T", bound=Foo)
 def func2(x: T) -> T:
     return x
-x = func2(Bar()) # Return type is Bar
+x: Bar = func2(Bar())
 ```
 
 12. Use typing.Protocol for duck typing. Prefer it when
@@ -774,23 +775,33 @@ Do not use Protocol when a shared base class or ABC already exists and implement
 
 Note that TypeVars can also be bound to `Protocol`s. Use this feature to specify the expected interface for an argument to a generic function if duck typing is desired.
 
-#### Writing Python for Pyrefly
+#### Writing Python for Static Check
 
-Use these rules for product code and tests. The `[tool.pyrefly.errors]` section in
-[pyproject.toml](pyproject.toml) lists the enabled diagnostics.
+Use syntax that the configured Python version for the target directory supports.
 
-| Diagnostic | How to write the code |
-| --- | --- |
-| `parse-error` | Use syntax that the configured Python version for the target directory supports. |
-| `missing-import` | Import modules by their package paths. For test helpers, declare extra search directories in a module-level literal `__extra_import_path__` list. |
-| `missing-module-attribute` | Import a symbol from the module that defines or exports it. For lazy exports, mirror the public names under `if TYPE_CHECKING:`. |
-| `unknown-name` | Define or import each name, including names in quoted annotations. Use `TYPE_CHECKING` only for imports that runtime code does not need. |
-| `unbound-name` | Assign a value on every path that reaches its use. If only one branch produces the value, use it inside that branch. |
-| `missing-attribute` | Initialize instance fields in the constructor. Annotate factories with their actual return types. Narrow optional or union types before accessing a member that only some alternatives provide. |
-| `missing-argument` | Supply every required argument, including keyword-only arguments. A parameter of type `T \| None` still requires an argument unless it has a default. |
-| `unexpected-keyword` | Use the parameter names in the target signature. Pass parameters before `/` by position. Update callers and test doubles together when a parameter name changes. |
-| `bad-argument-count` | Match the number of positional arguments to the signature. Omit `self` when calling a bound method. Use a fixed-length tuple type when unpacking a known number of arguments. |
-| `unexpected-positional-argument` | Pass parameters after `*` or `*args` by name. For example, call `resize(data, width=128)` for a function with the signature `resize(data, *, width)`. |
+**Imports and names**
+
+- Import modules by their package paths. Import symbols from the modules that define or export them.
+- Define or import every name used in annotations, including quoted annotations.
+- Put type-only imports under `if TYPE_CHECKING:`. Declare lazy exports there too.
+- For test helpers, declare extra search directories in a module-level `__extra_import_path__` list or tuple literal.
+- Assign each variable on every path that reaches its use. If only one branch produces a value, use it there.
+
+**Function calls**
+
+- Supply every required argument. A parameter annotated as `T | None` still requires an argument unless it has a default.
+- Pass parameters before `/` by position and those after `*` or `*args` by name.
+  For example, call `resize(data, width=128)` for `resize(data, *, width)`.
+- Match the number of positional arguments to the signature. Omit `self` when calling a bound method.
+- Use a fixed-length tuple type when unpacking a known number of arguments.
+- Match keyword arguments to parameter names. Update callers and test doubles together when you rename a parameter.
+
+**Instance fields and return types**
+
+- Initialize instance fields in the constructor.
+- Annotate factories with their actual return types.
+- Narrow optional or union types before accessing a member that only some alternatives provide.
+- Prefer precise annotations and type narrowing over `Any` or `cast()`. Preserve runtime behavior and test assertions.
 
 `LLM.generate()` can return a single `RequestOutput` or a list. Each `RequestOutput` has an `outputs` attribute.
 Handle both return types before reading that attribute.
@@ -807,10 +818,6 @@ def count_completions(result: "RequestOutput | list[RequestOutput]") -> int:
         return sum(len(item.outputs) for item in result)
     return len(result.outputs)
 ```
-
-Preserve runtime behavior and test assertions when fixing a diagnostic. Prefer accurate annotations and type narrowing over `Any` or `cast()`.
-Do not add dummy arguments or broaden exclusions to silence errors.
-For intentional invalid calls in negative tests, see [Choose a fix](docs/source/developer-guide/static-type-checking.md#choose-a-fix).
 
 ## Pre-commit Linting (Supplemental Rules)
 
